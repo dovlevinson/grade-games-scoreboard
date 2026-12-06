@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grade Games Scoreboard</title>
+<style>
+/* Fonts are stored in this repo, so the TV never switches fonts mid-game. */
+@font-face{font-family:"Alfa Slab One";src:url(alfa-slab-one.woff2) format("woff2");font-display:block}
+@font-face{font-family:"Black Ops One";src:url(black-ops-one.woff2) format("woff2");font-display:block}
+
+html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#fff}
+body{display:flex;align-items:center;justify-content:center}
+/* u = 1% of the screen height, but never wider than a 16:9 frame allows. */
+#f{--u:min(1vh,0.5625vw);display:flex;flex-direction:column;align-items:center}
+#logo{height:calc(var(--u)*53);display:block}
+table{border-collapse:collapse;margin-top:calc(var(--u)*1.5)}
+td{border:calc(var(--u)*0.12) solid #ccc;height:calc(var(--u)*10.5);padding:0;text-align:center;vertical-align:middle;
+   font-family:"Alfa Slab One",Georgia,serif;font-size:calc(var(--u)*7.8);line-height:1;color:#1e1e1e}
+td.g{width:calc(var(--u)*24)}
+td.s{width:calc(var(--u)*27);background:#fff}
+#title{font-family:"Black Ops One",Impact,sans-serif;font-size:calc(var(--u)*7.8);line-height:1.15;color:#000;margin-top:calc(var(--u)*0.5)}
+</style>
+</head>
+<body>
+<div id="f">
+  <img id="logo" src="logo.png" alt="G²">
+  <table><tbody id="rows"></tbody></table>
+  <div id="title">Score Board</div>
+</div>
+<script>
+// Scores come from the Google Sheet "Grade Games 2026 Chanukah Scores", tab Sheet1:
+// column A = Team (6th / 7th / 8th), column B = Total, rows 2-4.
+// The sheet must stay shared as "Anyone with the link can view".
+var SHEET_ID = "1Ow7tgdNgQQ20ERiyNROvpq1dAU0clC5dlbWQJAGkYS0";
+var TAB = "Sheet1";
+var RANGE = "A1:B4";
+var CHECK_SECONDS = 20;
+var COLORS = { "6th": "#ffff00", "7th": "#ff0000", "8th": "#4a86e8" };
+
+var last = "";
+function render(teams) {
+  // Highest score on top. Ties keep the sheet's order.
+  teams = teams.map(function (t, i) { return { name: t[0], score: t[1], i: i }; })
+               .sort(function (a, b) { return (b.score - a.score) || (a.i - b.i); });
+  var sig = JSON.stringify(teams);
+  if (sig === last) return;
+  last = sig;
+  var html = "";
+  teams.forEach(function (t) {
+    var bg = COLORS[t.name] || "#ffffff";
+    html += '<tr><td class="g" style="background:' + bg + '">' + esc(t.name) + '</td><td class="s">' + esc(t.score) + "</td></tr>";
+  });
+  document.getElementById("rows").innerHTML = html;
+  try { localStorage.setItem("ggScores", JSON.stringify(teams.map(function (t) { return [t.name, t.score]; }))); } catch (e) {}
+}
+function esc(v) { return String(v).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+// Read the sheet through Google's visualization endpoint (JSONP, so no extra setup).
+function load() {
+  var cb = "__gg" + Date.now(), sc = document.createElement("script");
+  var done = function () { try { delete window[cb]; } catch (e) { window[cb] = undefined; } if (sc.parentNode) sc.parentNode.removeChild(sc); clearTimeout(to); };
+  var to = setTimeout(done, 15000);
+  window[cb] = function (res) {
+    done();
+    if (!res || res.status === "error" || !res.table) return;
+    var teams = [];
+    res.table.rows.forEach(function (r) {
+      var name = r.c[0] && r.c[0].v != null ? String(r.c[0].v).trim() : "";
+      var score = r.c[1] && r.c[1].v != null ? Number(r.c[1].v) || 0 : 0;
+      if (name) teams.push([name, score]);
+    });
+    if (teams.length) render(teams);
+  };
+  sc.onerror = done;
+  sc.src = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/gviz/tq?headers=1&sheet=" + encodeURIComponent(TAB) +
+           "&range=" + RANGE + "&tqx=responseHandler:" + cb + "&t=" + Date.now();
+  document.head.appendChild(sc);
+}
+
+// Show the last scores this TV saw (or zeros) until the sheet answers.
+var saved = null;
+try { saved = JSON.parse(localStorage.getItem("ggScores")); } catch (e) {}
+render(saved && saved.length ? saved : [["7th", 0], ["6th", 0], ["8th", 0]]);
+load();
+setInterval(load, CHECK_SECONDS * 1000);
+</script>
+</body>
+</html>
