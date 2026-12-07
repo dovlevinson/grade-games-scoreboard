@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schedule</title>
+<style>
+/* Same fonts as the scoreboard, stored one folder up in this repo. */
+@font-face{font-family:"Alfa Slab One";src:url(alfa-slab-one.woff2) format("woff2");font-display:block}
+@font-face{font-family:"Black Ops One";src:url(black-ops-one.woff2) format("woff2");font-display:block}
+
+html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#fff}
+body{display:flex;align-items:center;justify-content:center;font-family:Arial,Helvetica,sans-serif;color:#1e1e1e}
+/* u = 1% of the screen height, but never wider than a 16:9 frame allows. */
+#f{--u:min(1vh,0.5625vw);width:calc(var(--u)*177.7);height:calc(var(--u)*100);display:none;flex-direction:column;box-sizing:border-box;padding:calc(var(--u)*2.2) calc(var(--u)*3)}
+#f.on{display:flex}
+#top{display:flex;align-items:center;gap:calc(var(--u)*2);height:calc(var(--u)*11)}
+#logo{height:calc(var(--u)*11)}
+#day{font-family:"Black Ops One",Impact,sans-serif;font-size:calc(var(--u)*6.4);line-height:1;flex:1}
+#clock{font-family:"Alfa Slab One",Georgia,serif;font-size:calc(var(--u)*5.6);line-height:1}
+#stripe{display:flex;height:calc(var(--u)*0.9);margin:calc(var(--u)*1.6) 0 calc(var(--u)*1.6)}
+#stripe div{flex:1}
+#main{flex:1;display:flex;gap:calc(var(--u)*3);min-height:0}
+
+/* Left: the day's schedule */
+#sched{flex:0 0 56%;display:flex;flex-direction:column;justify-content:flex-start;min-height:0;min-width:0;overflow:hidden}
+#sched{--fs:calc(var(--u)*3.2);justify-content:space-evenly}
+.row{display:flex;align-items:center;border-bottom:calc(var(--u)*0.15) solid #d0d0d0;padding:calc(var(--fs)*0.28) calc(var(--u)*1.2);flex:0 0 auto}
+.row .t{font-family:"Alfa Slab One",Georgia,serif;flex:0 0 calc(var(--fs)*7.4);font-size:var(--fs);line-height:1.1}
+.row .a{font-size:var(--fs);line-height:1.2;font-weight:bold}
+.row .a .sep{color:#aaa;font-weight:normal}
+.row .a .loc{font-weight:normal;color:#555}
+.row.past{opacity:.35}
+.row.now{background:#fff3a6;border-left:calc(var(--u)*1) solid #000;padding-left:calc(var(--u)*0.6)}
+.row.next{border-left:calc(var(--u)*1) solid #9a9a9a;padding-left:calc(var(--u)*0.6)}
+
+/* Right: event descriptions, one at a time */
+#card{flex:1;display:flex;flex-direction:column;border:calc(var(--u)*0.4) solid #1e1e1e;border-radius:calc(var(--u)*1.6);padding:calc(var(--u)*3);min-width:0;min-height:0;box-sizing:border-box}
+#tag{align-self:flex-start;font-family:"Black Ops One",Impact,sans-serif;font-size:calc(var(--u)*3.2);padding:calc(var(--u)*0.5) calc(var(--u)*1.6);border-radius:calc(var(--u)*0.8);color:#fff;background:#000}
+#tag.next{background:#777}
+#when{font-size:calc(var(--u)*2.6);color:#555;margin-top:calc(var(--u)*1.6)}
+#name{font-family:"Alfa Slab One",Georgia,serif;font-size:calc(var(--u)*5.4);line-height:1.08;margin-top:calc(var(--u)*0.6)}
+#text{font-size:calc(var(--u)*4.2);line-height:1.32;margin-top:calc(var(--u)*2);flex:1;overflow:hidden}
+#dots{display:flex;gap:calc(var(--u)*0.9);justify-content:center;margin-top:calc(var(--u)*1)}
+#dots span{width:calc(var(--u)*1.2);height:calc(var(--u)*1.2);border-radius:50%;background:#ccc}
+#dots span.on{background:#1e1e1e}
+#card.fade #name,#card.fade #text,#card.fade #when{opacity:0}
+#name,#text,#when{transition:opacity .4s}
+</style>
+</head>
+<body>
+<div id="f">
+  <div id="top">
+    <img id="logo" src="logo.png" alt="">
+    <div id="day"></div>
+    <div id="clock"></div>
+  </div>
+  <div id="stripe"><div style="background:#ffff00"></div><div style="background:#ff0000"></div><div style="background:#4a86e8"></div></div>
+  <div id="main">
+    <div id="sched"></div>
+    <div id="card">
+      <div id="tag"></div>
+      <div id="when"></div>
+      <div id="name"></div>
+      <div id="text"></div>
+      <div id="dots"></div>
+    </div>
+  </div>
+</div>
+<script>
+// Grade Games 26/27 TV schedule. Text copied from the Student Docs tab of the
+// "Chanukah 26/27" Google Doc (schedule + Description of Events), Dec 7 2026.
+// Times are school time (New York), whatever clock the TV player has.
+// The page shows NOTHING before Mon Dec 7, 1:20 PM, so it can't spoil the breakout.
+// Testing: add ?t=2026-12-08T10:55 to the address to pretend it's that time.
+
+var DAY1 = "2026-12-07", DAY2 = "2026-12-08";
+var REVEAL = DAY1 + "T13:20";      // nothing on screen before this
+var SECONDS_PER_CARD = 12;
+
+var D = {
+  "Cheer": "Each grade will need to create a 2-3 minute cheer, reflecting the spirit of your grade and related to Chanukah. Points will be awarded for creativity and overall performance, including the participation of your whole team. Background audio must be approved by Rabbi Levinson. Cheers will be performed at the presentation event on TUESDAY.",
+  "Dvar Torah": "Each team is responsible to have 2-3 students prepare a 3-4 minute dvar torah, related to your team and Chanukah. Divrei Torah will be given at the presentation event at the end of TUESDAY.",
+  "Menorah Masterpiece": "Put your artistic skills to the test. Each team will receive a wooden menorah to design and paint. The menorah designs should represent your team color, spirit, and connection to Chanukah. Points will be awarded for creativity, design, and connection to your team. Additional supplies are available with Morah Gila in the art room. Menorahs will be displayed at the presentation event at the end of TUESDAY.",
+  "Step Counters": "Every step counts. Each team will be issued a pedometer, and the goal is simple: rack up the most steps each day. Pedometers must be clipped on properly at all times. Any tampering, cheating, or failure to wear the device properly will result in a reset to zero. A winner will be announced at the end of Monday and at the end of Tuesday.",
+  "Find the Candles": "Rabbi Levinson has hidden Chanukah candles throughout the middle school hallways. The candles can only be in places that any MS student has access to at any point of the day. Your team will earn extra points if you find your team\u2019s color candle. Please note that a teacher must know where you are at all times.",
+  "Don\u2019t Look Down": "Climb, jump, and scramble your way to the top! Do you have what it takes? The higher up you make it, the higher you have to fall. Try not to let that worry you \u2014 just don\u2019t look down!",
+  "Picture Perfect": "Each team will be given a mini instant camera and a list of five specific photo prompts. Your goal is to capture the perfect shot for each prompt throughout the day. Judges will be looking for creativity, composition, and how well you hit the mark.",
+  "Chanukah Game Show": "Students will be assigned to one of three Chanukah themed game shows: 1) Jeopardy 2) Family Feud and 3) The Price is Right. Students will battle to win the game show and earn points for their teams.",
+  "Sibling Showdown": "Siblings will face off in a number of fun and exciting challenges. Points will be awarded to the team of the winning sibling in each round. Additionally, any team that is not participating in a certain challenge will vote for a winner and will earn points if they are correct.",
+  "Board Game Battle": "Let the games begin! Whether it\u2019s Mahjong, Bananagrams, Rummikub, Jenga, Magnet Master, Monopoly Deal or Spot it, show what you\u2019ve got. Win the game, win points!",
+  "Lights Out!": "Lights out, game on! Teams will face off in a series of wild, fun, and exciting blindfold challenges.",
+  "Gelt Games": "Go for the gold! Teams will battle it out in a series of fast-paced Chanukah gelt challenges, and every round is a new chance to rack up points.",
+  "Music Mash-up": "Name that tune, Chanukah style! Teams will hear Chanukah parodies of hit songs and race to identify the original song and artist on their answer sheet. The team with the most correct answers wins points.",
+  "Pop Darts": "Ready, aim, POP! Fire suction darts at the target, and the closest to the bullseye scores big for their team.",
+  "GimKit Games": "Put your Chanukah smarts and GimKit skills to the test! Teams go head to head in a live Chanukah GimKit game. Bring a charged Chromebook. The team with the highest score wins the points.",
+  "Maccabee Madness": "Students will be competing in various relay races and competitions related to Chanukah.",
+  "Catching Fire Shootout": "Students will face off in a series of sports skill challenges. Show off your skills and light up the scoreboard!",
+  "Eye Spy-Scavenger Hunt": "Work together with your teammates to identify and race to zoomed in pictures from around the school. The team that successfully finds the most pictures will win major points!",
+  "Additional Points": "Additional points will be awarded to each team during davening, Bracha achrona and during each event based on behavior and sportsmanship.",
+  "Middot": "At any time during Grade Games, any teacher may add or subtract points from a team based on a team member\u2019s behavior.",
+  "Campus Cleanup": "Each team is required to completely clean up any mess they have created. If a team has failed to do so, they will not be permitted to present their final presentations. All rooms and hallways will be carefully checked."
+};
+
+// Each block: start, end, what shows on the schedule ([name, place]), and which descriptions to show.
+var ROOMS = "6th: E-24B \u00b7 7th: W-17 \u00b7 8th: B-1";
+var DAYS = {};
+DAYS[DAY1] = { title: "Day 1 \u00b7 Monday", blocks: [
+  ["14:30","15:00", [["Team Time", ROOMS]], ["Cheer","Dvar Torah","Menorah Masterpiece","Step Counters","Find the Candles","Don\u2019t Look Down"]],
+  ["15:00","15:15", [["Mincha", "Kukin"]], ["Additional Points"]],
+  ["15:15","16:00", [["Sibling Showdown","New Gym"],["Family Feud","W-16"],["Price is Right","W-21"],["Jeopardy","E-26"]], ["Chanukah Game Show","Sibling Showdown"]],
+  ["16:00","16:30", [["Candle Lighting / Maariv","Kukin"]], ["Additional Points","Middot"]]
+]};
+DAYS[DAY2] = { title: "Day 2 \u00b7 Tuesday", blocks: [
+  ["09:00","09:20", [["Breakfast \u00b7 Generals Meeting","R. Delouya / R. Levinson\u2019s Office"]], ["Additional Points"]],
+  ["09:20","09:45", [["Team Time", ROOMS]], ["Cheer","Dvar Torah","Menorah Masterpiece","Picture Perfect","Step Counters","Find the Candles","Don\u2019t Look Down"]],
+  ["09:50","10:45", [["Board Game Battle","Kukin"]], ["Board Game Battle"]],
+  ["10:50","11:40", [["Gelt Games","New Gym"],["GimKit Games","Shul"],["Pop Darts","E-26"],["Music Mash-up","W-16"]], ["Gelt Games","GimKit Games","Pop Darts","Music Mash-up"]],
+  ["11:50","12:40", [["Boys: Maccabee Madness","Kaufthal Gym"],["Girls: Eye Spy","Shul"],["Girls: Catching Fire","New Gym"]], ["Maccabee Madness","Eye Spy-Scavenger Hunt","Catching Fire Shootout"]],
+  ["12:40","13:00", [["Lunch",""]], ["Additional Points"]],
+  ["13:05","13:15", [["Mincha","Kukin"]], ["Additional Points"]],
+  ["13:20","14:00", [["Lights Out!","New Gym"]], ["Lights Out!"]],
+  ["14:05","14:50", [["Girls: Maccabee Madness","Kaufthal Gym"],["Boys: Eye Spy","Shul"],["Boys: Catching Fire","New Gym"]], ["Maccabee Madness","Eye Spy-Scavenger Hunt","Catching Fire Shootout"]],
+  ["14:55","15:15", [["Team Time: rehearse your cheer and clean up", ROOMS]], ["Campus Cleanup","Cheer"]],
+  ["15:20","16:00", [["Presentations & Announcement of Winner","Kukin"]], ["Dvar Torah","Picture Perfect","Step Counters","Menorah Masterpiece","Cheer"]],
+  ["16:00","16:30", [["Candle Lighting / Maariv","Kukin"]], ["Additional Points","Middot"]]
+]};
+
+// ---- time (school time, New York) ----
+var override = (location.search.match(/[?&]t=([0-9T:\-]+)/) || [])[1];
+var startReal = Date.now();
+function nowNY() {
+  // returns "YYYY-MM-DDTHH:MM" plus seconds, in New York time
+  if (override) {
+    var base = new Date(override + ":00Z").getTime() + (Date.now() - startReal);
+    var d = new Date(base);
+    return { s: d.toISOString().slice(0,16), h: d.getUTCHours(), m: d.getUTCMinutes() };
+  }
+  var p = {};
+  new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23" })
+    .formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+  var h = Number(p.hour) % 24;
+  return { s: p.year + "-" + p.month + "-" + p.day + "T" + (h < 10 ? "0" : "") + h + ":" + p.minute, h: h, m: Number(p.minute) };
+}
+function fmt(hm) { var h = Number(hm.slice(0,2)), m = hm.slice(3); return ((h + 11) % 12 + 1) + ":" + m; }
+function esc(v) { return String(v).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+// Which day to show: Monday from the reveal until 4:30; Tuesday's from then on.
+function pickDay(now) {
+  if (now.s < REVEAL) return null;
+  if (now.s < DAY1 + "T16:30") return DAY1;
+  return DAY2;
+}
+
+var cards = [], cardIdx = 0, cardSig = "", lastSchedSig = "";
+function tick() {
+  var now = nowNY(), f = document.getElementById("f");
+  var dayKey = pickDay(now);
+  if (!dayKey) { f.className = ""; return; }
+  f.className = "on";
+  var day = DAYS[dayKey];
+  var today = now.s.slice(0,10) === dayKey;
+  var t = today ? now.s.slice(11) : (now.s.slice(0,10) < dayKey ? "00:00" : "99:99");
+
+  document.getElementById("day").textContent = (dayKey === DAY2 && now.s.slice(0,10) === DAY1 ? "Tomorrow: " : "") + "Grade Games " + day.title;
+  document.getElementById("clock").textContent = ((now.h + 11) % 12 + 1) + ":" + (now.m < 10 ? "0" : "") + now.m;
+
+  // now = the block we're in; next = the first block that hasn't started
+  var nowI = -1, nextI = -1;
+  day.blocks.forEach(function (b, i) {
+    if (t >= b[0] && t < b[1]) nowI = i;
+    if (nextI < 0 && t < b[0]) nextI = i;
+  });
+
+  var html = "";
+  day.blocks.forEach(function (b, i) {
+    var cls = i === nowI ? "now" : i === nextI ? "next" : t >= b[1] ? "past" : "";
+    html += '<div class="row ' + cls + '"><div class="t">' + fmt(b[0]) + "\u2013" + fmt(b[1]) + '</div><div class="a">' +
+      b[2].map(function (a) { return '<span style="white-space:nowrap">' + esc(a[0]) + (a[1] && a[1].length < 16 ? ' <span class="loc">(' + esc(a[1]) + ")</span>" : "") + "</span>" + (a[1] && a[1].length >= 16 ? ' <span class="loc">(' + esc(a[1]) + ")</span>" : ""); }).join(' <span class="sep">\u00b7</span> ') + "</div></div>";
+  });
+  if (html !== lastSchedSig) { var sc = document.getElementById("sched"); sc.innerHTML = html; lastSchedSig = html; fit(sc, sc, "--fs", 5); }
+
+  // Cards: everything happening now, then everything coming up next.
+  var list = [];
+  function add(i, tag) {
+    if (i < 0) return;
+    var b = day.blocks[i];
+    b[3].forEach(function (n) { list.push({ tag: tag, when: fmt(b[0]) + "\u2013" + fmt(b[1]), name: n, text: D[n] || "" }); });
+  }
+  add(nowI, "NOW");
+  add(nextI, "UP NEXT");
+  if (!list.length) add(day.blocks.length - 1, "TODAY");   // after the day ends
+  var sig = JSON.stringify(list.map(function (c) { return c.tag + c.name; }));
+  if (sig !== cardSig) { cardSig = sig; cards = list; cardIdx = 0; showCard(); }
+}
+
+// Shrink text in small steps until it fits its box (u = 1% of the 16:9 frame height).
+function fit(box, el, prop, startU) {
+  var u = Math.min(window.innerHeight / 100, window.innerWidth * 0.005625);
+  for (var size = startU; size >= 1.6; size -= 0.1) {
+    el.style.setProperty(prop, (size * u) + "px");
+    if (box.scrollHeight <= box.clientHeight + 1 && box.scrollWidth <= box.clientWidth + 1) return;
+  }
+}
+window.addEventListener("resize", function () { lastSchedSig = ""; cardSig = ""; tick(); });
+
+function showCard() {
+  if (!cards.length) return;
+  var c = cards[cardIdx % cards.length], card = document.getElementById("card");
+  card.classList.add("fade");
+  setTimeout(function () {
+    var tag = document.getElementById("tag");
+    tag.textContent = c.tag; tag.className = c.tag === "NOW" ? "" : "next";
+    document.getElementById("when").textContent = c.when;
+    document.getElementById("name").textContent = c.name;
+    var tx = document.getElementById("text");
+    tx.textContent = c.text;
+    fit(tx, tx, "font-size", 4.2);
+    var dots = "";
+    for (var i = 0; i < cards.length; i++) dots += '<span class="' + (i === cardIdx % cards.length ? "on" : "") + '"></span>';
+    document.getElementById("dots").innerHTML = dots;
+    card.classList.remove("fade");
+  }, 400);
+}
+
+tick();
+setInterval(tick, 5000);
+setInterval(function () { cardIdx++; showCard(); }, SECONDS_PER_CARD * 1000);
+// Pick up any fixes to this page every 30 minutes.
+setTimeout(function () { location.reload(); }, 30 * 60 * 1000);
+</script>
+</body>
+</html>
